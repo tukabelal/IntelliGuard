@@ -1,7 +1,7 @@
 import React from "react";
 import styles from "./DeleteConfirm.module.css";
 
-export default function DeleteConfirm({ onConfirm, onCancel, itemName }) {
+export default function DeleteConfirm({ onConfirm, onCancel, itemName, busy = false }) {
   return (
     <div className={styles.overlay}>
       <div className={styles.modal}>
@@ -14,11 +14,11 @@ export default function DeleteConfirm({ onConfirm, onCancel, itemName }) {
           cannot be undone.
         </p>
         <div className={styles.actions}>
-          <button className={styles.cancelBtn} onClick={onCancel}>
+          <button className={styles.cancelBtn} onClick={onCancel} disabled={busy}>
             Cancel
           </button>
-          <button className={styles.deleteBtn} onClick={onConfirm}>
-            Delete
+          <button className={styles.deleteBtn} onClick={onConfirm} disabled={busy}>
+            {busy ? "Deleting…" : "Delete"}
           </button>
         </div>
       </div>

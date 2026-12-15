@@ -1,18 +1,19 @@
 import { useMemo, useState } from "react";
 
 import { errorMessage } from "../../api/client";
-import {
-  createOfficer,
-  deleteOfficer,
-  updateOfficer,
-} from "../../api/officers";
-import {
-  createSuspect,
-  deleteSuspect,
-  updateSuspect,
-} from "../../api/suspects";
 import { useAuth } from "../../auth/authContext";
-import { useRecords } from "../../hooks/useRecords";
+import {
+  useCreateOfficer,
+  useDeleteOfficer,
+  useOfficers,
+  useUpdateOfficer,
+} from "../../hooks/useOfficers";
+import {
+  useCreateSuspect,
+  useDeleteSuspect,
+  useSuspects,
+  useUpdateSuspect,
+} from "../../hooks/useSuspects";
 import AddEditForm from "./Popups/AddEditForm/AddEditForm";
 import DeleteConfirm from "./Popups/DeleteConfirm/DeleteConfirm";
 import DetailView from "./Popups/DetailView/DetailView";
@@ -43,13 +44,25 @@ function toFormData(values) {
 export default function Database() {
   const [activeTab, setActiveTab] = useState("suspects");
   const [search, setSearch] = useState("");
-  const [saving, setSaving] = useState(false);
   const [detailRecord, setDetailRecord] = useState(null);
   const [editingRecord, setEditingRecord] = useState(null);
   const [recordToDelete, setRecordToDelete] = useState(null);
   const [toast, setToast] = useState({ show: false, message: "", type: "success" });
 
-  const { suspects, officers, loading, error, reload } = useRecords();
+  // Two reads, one per tab. Each tab keeps its own loading and error state, so
+  // an officer list a viewer may not read never blanks the suspect table.
+  const suspectsQuery = useSuspects();
+  const officersQuery = useOfficers();
+
+  // The writes. Their onSuccess invalidates the list key, which is what puts
+  // the new or deleted row on screen.
+  const createSuspect = useCreateSuspect();
+  const updateSuspect = useUpdateSuspect();
+  const deleteSuspect = useDeleteSuspect();
+  const createOfficer = useCreateOfficer();
+  const updateOfficer = useUpdateOfficer();
+  const deleteOfficer = useDeleteOfficer();
+
   const { isAdmin } = useAuth();
 
   const triggerToast = (message, type = "success") => {
@@ -58,7 +71,14 @@ export default function Database() {
   };
 
   const table = TABLES[activeTab];
-  const dataset = activeTab === "suspects" ? suspects : officers;
+  const activeQuery = activeTab === "suspects" ? suspectsQuery : officersQuery;
+
+  const saving =
+    createSuspect.isPending ||
+    updateSuspect.isPending ||
+    createOfficer.isPending ||
+    updateOfficer.isPending;
+  const deleting = deleteSuspect.isPending || deleteOfficer.isPending;
 
   const tableFields = useMemo(
     () => table.fields.filter((field) => !["created_at", "updated_at", "id"].includes(field.key)),
@@ -69,40 +89,40 @@ export default function Database() {
   const visibleColumns = tableFields.slice(0, activeTab === "suspects" ? 3 : 4);
 
   const filtered = useMemo(() => {
-    if (!search.trim()) return dataset;
+    const rows = activeQuery.data ?? [];
+    if (!search.trim()) return rows;
     const needle = search.trim().toLowerCase();
-    return dataset.filter((item) =>
+    return rows.filter((item) =>
       Object.values(item).some((value) => String(value ?? "").toLowerCase().includes(needle))
     );
-  }, [dataset, search]);
+  }, [activeQuery.data, search]);
 
   const handleSave = async (values) => {
-    setSaving(true);
     try {
       if (activeTab === "admins") {
         const payload = { ...values };
         if (!payload.id) {
           delete payload.id;
-          await createOfficer(payload);
+          await createOfficer.mutateAsync(payload);
         } else {
-          await updateOfficer(payload.id, payload);
+          await updateOfficer.mutateAsync({ id: payload.id, payload });
         }
         triggerToast("Officer saved successfully.");
       } else {
         if (values.id) {
-          await updateSuspect(values.id, toFormData(values));
+          await updateSuspect.mutateAsync({
+            id: values.id,
+            payload: toFormData(values),
+          });
         } else {
-          await createSuspect(toFormData(values));
+          await createSuspect.mutateAsync(toFormData(values));
         }
         triggerToast("Suspect saved successfully.");
       }
 
-      await reload();
       setEditingRecord(null);
     } catch (err) {
       triggerToast(errorMessage(err, "Could not save the record."), "error");
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -111,11 +131,10 @@ export default function Database() {
     const record = recordToDelete;
     try {
       if (activeTab === "admins") {
-        await deleteOfficer(record.id);
+        await deleteOfficer.mutateAsync(record.id);
       } else {
-        await deleteSuspect(record.id);
+        await deleteSuspect.mutateAsync(record.id);
       }
-      await reload();
       triggerToast(`${record.full_name || "Record"} deleted.`);
     } catch (err) {
       triggerToast(errorMessage(err, "Could not delete the record."), "error");
@@ -128,17 +147,78 @@ export default function Database() {
     setEditingRecord(getEmptyForm(ADMIN_FIELDS));
   };
 
-  if (loading) {
-    return (
-      <div className="d-flex justify-content-center align-items-center p-3 my-auto">
-        <div className="spinner-border" role="status" style={{ color: "#c7143f" }}>
-          <span className="visually-hidden">Loading</span>
+  const renderTable = () => {
+    if (activeQuery.isPending) {
+      return (
+        <div className="d-flex justify-content-center align-items-center p-5">
+          <div className="spinner-border" role="status" style={{ color: "#c7143f" }}>
+            <span className="visually-hidden">Loading</span>
+          </div>
         </div>
-      </div>
-    );
-  }
+      );
+    }
 
-  if (error) return <div className={styles.page}>Error: {error}</div>;
+    if (activeQuery.isError) {
+      return (
+        <div className="p-4">
+          <p className="mb-3">
+            {errorMessage(activeQuery.error, "Could not load the records.")}
+          </p>
+          <button
+            type="button"
+            className="btn btn-outline-secondary btn-sm"
+            onClick={() => activeQuery.refetch()}
+          >
+            Try again
+          </button>
+        </div>
+      );
+    }
+
+    if (filtered.length === 0) return <p>No records found</p>;
+
+    return (
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            {visibleColumns.map((field) => (
+              <th key={field.key}>{field.label}</th>
+            ))}
+            <th>View</th>
+            {isAdmin && <th>Actions</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {filtered.map((item) => (
+            <tr key={item.id}>
+              {visibleColumns.map((field) => (
+                <td key={field.key}>{item[field.key] || "-"}</td>
+              ))}
+              <td>
+                <button
+                  type="button"
+                  onClick={() => setDetailRecord(item)}
+                  style={{ color: "#c7143f", background: "none", border: "none" }}
+                >
+                  View Details
+                </button>
+              </td>
+              {isAdmin && (
+                <td className={styles.actionIcons}>
+                  <button type="button" onClick={() => setEditingRecord(item)}>
+                    <i className="fa-regular fa-pen-to-square" />
+                  </button>
+                  <button type="button" onClick={() => setRecordToDelete(item)}>
+                    <i className="fa-solid fa-trash" />
+                  </button>
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  };
 
   return (
     <div className={styles.page}>
@@ -184,51 +264,7 @@ export default function Database() {
         />
       </div>
 
-      <div className={styles.tableWrap}>
-        {filtered.length === 0 ? (
-          <p>No records found</p>
-        ) : (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                {visibleColumns.map((field) => (
-                  <th key={field.key}>{field.label}</th>
-                ))}
-                <th>View</th>
-                {isAdmin && <th>Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((item) => (
-                <tr key={item.id}>
-                  {visibleColumns.map((field) => (
-                    <td key={field.key}>{item[field.key] || "-"}</td>
-                  ))}
-                  <td>
-                    <button
-                      type="button"
-                      onClick={() => setDetailRecord(item)}
-                      style={{ color: "#c7143f", background: "none", border: "none" }}
-                    >
-                      View Details
-                    </button>
-                  </td>
-                  {isAdmin && (
-                    <td className={styles.actionIcons}>
-                      <button type="button" onClick={() => setEditingRecord(item)}>
-                        <i className="fa-regular fa-pen-to-square" />
-                      </button>
-                      <button type="button" onClick={() => setRecordToDelete(item)}>
-                        <i className="fa-solid fa-trash" />
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <div className={styles.tableWrap}>{renderTable()}</div>
 
       {detailRecord && (
         <DetailView
@@ -260,6 +296,7 @@ export default function Database() {
           itemName={recordToDelete.full_name || "this record"}
           onConfirm={confirmDelete}
           onCancel={() => setRecordToDelete(null)}
+          busy={deleting}
         />
       )}
 

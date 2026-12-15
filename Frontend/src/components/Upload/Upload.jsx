@@ -1,7 +1,10 @@
 import { useRef, useState } from "react";
 
 import { errorMessage } from "../../api/client";
-import { addSuspectMedia, createSuspect } from "../../api/suspects";
+import {
+  useAddSuspectMedia,
+  useCreateSuspect,
+} from "../../hooks/useSuspects";
 import style from "./Upload.module.css";
 
 const EMPTY_FORM = {
@@ -15,9 +18,14 @@ const EMPTY_FORM = {
 export default function Upload() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [files, setFiles] = useState([]);
-  const [isUploading, setIsUploading] = useState(false);
   const [toast, setToast] = useState(null);
   const fileInput = useRef(null);
+
+  // Two writes: the profile, then any extra media on the record it returns.
+  // Both invalidate the suspect list, so the new person shows on Database.
+  const createSuspect = useCreateSuspect();
+  const addMedia = useAddSuspectMedia();
+  const isUploading = createSuspect.isPending || addMedia.isPending;
 
   const update = (field) => (event) =>
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -28,7 +36,6 @@ export default function Upload() {
   };
 
   const handleSubmit = async () => {
-    setIsUploading(true);
     try {
       const payload = new FormData();
       payload.append("full_name", form.fullName);
@@ -38,13 +45,13 @@ export default function Upload() {
       payload.append("notes", form.notes);
       if (files.length > 0) payload.append("file", files[0]);
 
-      const saved = await createSuspect(payload);
+      const saved = await createSuspect.mutateAsync(payload);
 
       // Extra files are attached to the record that now exists.
       for (const file of Array.from(files).slice(1)) {
         const extra = new FormData();
         extra.append("file", file);
-        await addSuspectMedia(saved.id, extra);
+        await addMedia.mutateAsync({ id: saved.id, formData: extra });
       }
 
       setForm(EMPTY_FORM);
@@ -53,8 +60,6 @@ export default function Upload() {
       showToast("Suspect data uploaded successfully.");
     } catch (err) {
       showToast(errorMessage(err, "Error uploading suspect"), "error");
-    } finally {
-      setIsUploading(false);
     }
   };
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { AUTH_EXPIRED_EVENT } from "../api/client";
 import { decodeToken } from "../utils/jwt";
@@ -7,6 +8,7 @@ import { AuthContext } from "./authContext";
 
 export default function AuthProvider({ children }) {
   const [token, setTokenState] = useState(() => getToken());
+  const queryClient = useQueryClient();
 
   // The role shown in the UI comes from the token; the API enforces it.
   const user = useMemo(() => {
@@ -23,7 +25,9 @@ export default function AuthProvider({ children }) {
   const logout = useCallback(() => {
     clearToken();
     setTokenState(null);
-  }, []);
+    // The cached records belong to the session that just ended.
+    queryClient.clear();
+  }, [queryClient]);
 
   // A 401 from any request means the session is over.
   useEffect(() => {

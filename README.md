@@ -28,7 +28,7 @@ reset when you reload.
 
 | Part | Stack |
 | --- | --- |
-| Frontend | React 19, Vite, React Router, Bootstrap, Formik and Yup, Font Awesome |
+| Frontend | React 19, Vite, React Router, TanStack Query, Bootstrap, Formik and Yup, Font Awesome |
 | Backend | FastAPI, SQLAlchemy 2, MySQL 8, PyMySQL |
 | Recognition | MTCNN for face detection, FaceNet (keras-facenet) for embeddings, OpenCV for image and video decoding |
 | Auth | bcrypt password hashes, HS256 JSON Web Tokens |
@@ -147,13 +147,34 @@ Backend/
   tests/
 Frontend/
   src/
-    api/               one axios client plus one module per resource
+    api/               one axios client plus one module per resource,
+                       the query cache and its keys
     auth/              session context and route guard
     components/        one folder per screen
-    hooks/             record loading
+    hooks/             useQuery reads and useMutation writes per resource
     config/            environment values
 docs/screenshots/
 ```
+
+## How the frontend talks to the API
+
+Every read is a `useQuery` and every write is a `useMutation` from TanStack
+Query; no screen fetches inside `useEffect` or keeps its own copy of a list.
+
+| Hook | What it does |
+| --- | --- |
+| `useSuspects()` | The suspect table, one cache entry shared by every screen |
+| `useSuspect(id)` | One suspect with its media, fetched only when a dialog opens |
+| `useOfficers()` | The officers and admins table |
+| `useCreateSuspect()`, `useUpdateSuspect()`, `useDeleteSuspect()` | The suspect writes; each invalidates the suspect key, so the table refetches |
+| `useCreateOfficer()`, `useUpdateOfficer()`, `useDeleteOfficer()` | The same for officers |
+| `useAddSuspectMedia()` | Extra photos or video on an existing suspect |
+| `useLogin()`, `useChangePassword()`, `useDeleteAccount()` | The account writes; signing in and out clears the cache |
+| `useDetectFace()` | The photo or video upload on the home screen |
+
+`src/api/queryKeys.js` holds the keys, and `src/api/queryClient.js` holds the
+one cache: a 30-second `staleTime`, no refetch on window focus, one retry for a
+read and none for a write.
 
 ## Sample data
 

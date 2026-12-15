@@ -2,9 +2,9 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as Yup from "yup";
 
-import { changePassword, deleteAccount } from "../../api/auth";
 import { errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/authContext";
+import { useChangePassword, useDeleteAccount } from "../../hooks/useAuth";
 import styles from "./Settings.module.css";
 
 const passwordSchema = Yup.object({
@@ -24,32 +24,49 @@ export default function Settings() {
   const { logout } = useAuth();
   const navigate = useNavigate();
 
+  // Both actions are writes, so both run as mutations and report through the
+  // same feedback banner.
+  const changePassword = useChangePassword();
+  const deleteAccount = useDeleteAccount();
+
   const handlePasswordChange = async (event) => {
     event.preventDefault();
     setFeedback(null);
+
     try {
       await passwordSchema.validate(form);
-      const result = await changePassword(form.oldPassword, form.newPassword);
-      setFeedback({ type: "success", message: result.message });
-      setForm({ oldPassword: "", newPassword: "" });
     } catch (err) {
-      setFeedback({
-        type: "error",
-        message: err.errors?.[0] || errorMessage(err, "Could not change the password."),
-      });
+      setFeedback({ type: "error", message: err.errors?.[0] });
+      return;
     }
+
+    changePassword.mutate(
+      { oldPassword: form.oldPassword, newPassword: form.newPassword },
+      {
+        onSuccess: (result) => {
+          setFeedback({ type: "success", message: result.message });
+          setForm({ oldPassword: "", newPassword: "" });
+        },
+        onError: (err) =>
+          setFeedback({
+            type: "error",
+            message: errorMessage(err, "Could not change the password."),
+          }),
+      }
+    );
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!window.confirm("Are you sure you want to delete your account?")) return;
-    try {
-      const result = await deleteAccount();
-      window.alert(result.message);
-      logout();
-      navigate("/login", { replace: true });
-    } catch (err) {
-      window.alert(errorMessage(err, "Error deleting your account."));
-    }
+
+    deleteAccount.mutate(undefined, {
+      onSuccess: (result) => {
+        window.alert(result.message);
+        logout();
+        navigate("/login", { replace: true });
+      },
+      onError: (err) => window.alert(errorMessage(err, "Error deleting your account.")),
+    });
   };
 
   return (
@@ -146,8 +163,12 @@ export default function Settings() {
               />
             </div>
 
-            <button type="submit" className={styles.btnUpdate}>
-              Update Password
+            <button
+              type="submit"
+              className={styles.btnUpdate}
+              disabled={changePassword.isPending}
+            >
+              {changePassword.isPending ? "Updating..." : "Update Password"}
             </button>
           </form>
         )}
@@ -156,8 +177,13 @@ export default function Settings() {
           <div className={`${styles.card} ${styles.deleteCard}`}>
             <h2>Delete Account</h2>
             <p>Do you want to delete the account?</p>
-            <button type="button" className={styles.btnDanger} onClick={handleDelete}>
-              Delete My Account
+            <button
+              type="button"
+              className={styles.btnDanger}
+              onClick={handleDelete}
+              disabled={deleteAccount.isPending}
+            >
+              {deleteAccount.isPending ? "Deleting..." : "Delete My Account"}
             </button>
           </div>
         )}

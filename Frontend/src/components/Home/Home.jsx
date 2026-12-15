@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 
 import { errorMessage } from "../../api/client";
-import { detectFace } from "../../api/detection";
 import { assetUrl } from "../../config/env";
+import { useDetectFace } from "../../hooks/useDetection";
 import ResultPopup from "../ResultPopup/ResultPopup";
 import styles from "./Home.module.css";
 
@@ -32,24 +32,29 @@ const SAMPLE_ALERTS = [
 export default function Home() {
   const [result, setResult] = useState(null);
   const [showPopup, setShowPopup] = useState(false);
-  const [loading, setLoading] = useState(false);
   const fileInput = useRef(null);
 
-  async function handleFileChange(event) {
+  // The upload is a write, so it runs as a mutation: `isPending` is the
+  // analysing overlay, and the result opens the popup either way.
+  const detect = useDetectFace();
+
+  function handleFileChange(event) {
     const files = event.target.files;
     if (!files?.length) return;
 
-    setLoading(true);
-    try {
-      const data = await detectFace(files[0]);
-      setResult(data);
-    } catch (err) {
-      setResult({ error: errorMessage(err, "Detection failed") });
-    } finally {
-      setLoading(false);
-      setShowPopup(true);
-      event.target.value = "";
-    }
+    const file = files[0];
+    event.target.value = "";
+
+    detect.mutate(file, {
+      onSuccess: (data) => {
+        setResult(data);
+        setShowPopup(true);
+      },
+      onError: (err) => {
+        setResult({ error: errorMessage(err, "Detection failed") });
+        setShowPopup(true);
+      },
+    });
   }
 
   return (
@@ -101,7 +106,7 @@ export default function Home() {
         </div>
       </div>
 
-      {loading && (
+      {detect.isPending && (
         <div className={styles.loadingOverlay}>
           <div className={styles.loader} />
           <p>Analyzing...</p>

@@ -3,10 +3,10 @@ import { useFormik } from "formik";
 import { useLocation, useNavigate } from "react-router-dom";
 import * as Yup from "yup";
 
-import { login as loginRequest } from "../../api/auth";
 import { errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/authContext";
 import { DEMO_MODE } from "../../config/env";
+import { useLogin } from "../../hooks/useAuth";
 import Styles from "./Login.module.css";
 
 const validation = Yup.object({
@@ -24,13 +24,20 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  // Signing in is a write, so it runs as a mutation; formik keeps the fields
+  // and their validation.
+  const loginMutation = useLogin();
+
   const formik = useFormik({
     initialValues: { government_officer_id: "", password: "" },
     validationSchema: validation,
     onSubmit: async (values, { setSubmitting }) => {
       setError(null);
       try {
-        const session = await loginRequest(values.government_officer_id, values.password);
+        const session = await loginMutation.mutateAsync({
+          governmentOfficerId: values.government_officer_id,
+          password: values.password,
+        });
         login(session.token);
         navigate(location.state?.from || "/home", { replace: true });
       } catch (err) {
