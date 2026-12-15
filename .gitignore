@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.env
+.pytest_cache/
+.ruff_cache/
+
+# Runtime uploads: photos and videos added through the app
+Backend/uploads/*
+!Backend/uploads/.gitkeep
+
+# Node
+node_modules/
+dist/
+dist-demo/
+*.local
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

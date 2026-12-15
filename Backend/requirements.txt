@@ -1,0 +1,21 @@
+# Web framework
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+python-multipart>=0.0.9
+
+# Data
+SQLAlchemy>=2.0,<3.0
+PyMySQL>=1.1,<2.0
+cryptography>=42.0          # MySQL 8 / TLS authentication for PyMySQL
+pydantic[email]>=2.7,<3.0
+
+# Auth
+PyJWT>=2.8,<3.0
+bcrypt>=4.1,<5.0
+
+# Face recognition
+numpy>=1.26,<2.1
+opencv-python-headless>=4.9
+tensorflow>=2.15,<2.17
+mtcnn>=0.1.1
+keras-facenet>=0.3.1
